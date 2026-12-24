@@ -443,6 +443,19 @@
   </div>
 </div></div>
 
+<!-- MODAL EDITAR UNIDAD -->
+<div class="modal-bg" id="modalEditUnidad"><div class="modal" style="max-width:420px;">
+  <span class="close-x" onclick="cerrarModal('modalEditUnidad')">✕</span>
+  <h3>✏️ Editar unidad o caja</h3>
+  <input type="hidden" id="eOrig">
+  <div class="formgrid">
+    <div class="field-span2"><label>Nombre / número</label><input id="eNombre"></div>
+    <div class="field-span2"><label>Es un…</label><select id="eEquipo"><option>Tractor</option><option>Caja</option></select></div>
+  </div>
+  <div style="font-size:11px;color:var(--gris);margin-top:8px;">Se conserva su ubicación actual. El cambio aplica en la pestaña Ubicación.</div>
+  <div style="margin-top:12px;text-align:right;"><button class="btn secondary" onclick="cerrarModal('modalEditUnidad')">Cancelar</button> <button class="btn" onclick="guardarEditarUnidad()">Guardar</button></div>
+</div></div>
+
 <!-- MODAL HISTORIAL UBICACIÓN -->
 <div class="modal-bg" id="modalHistUbic"><div class="modal">
   <span class="close-x" onclick="cerrarModal('modalHistUbic')">✕</span>
@@ -1325,6 +1338,7 @@ function ubicacionEfectiva(u, hasta){
     cur = { ubic:last['Ubicacion'], detalle:last['Detalle']||'', ligada:last['Ligada a']||'', taller:last['Taller (nombre)']||last['Especificar']||'',
             coment:last['Comentarios']||'', desde:parseFecha(h[i]['Fecha']), ultimo:selloUbic(last), origen:'registro' };
   }
+  if(cur && cur.ubic===SIN_UBIC) cur = null; // registro solo para corregir equipo/nombre, sin ubicación
   const o = (hasta===undefined || hasta===null) ? ordenEnTaller(u) : null; // las órdenes solo mandan en la vista de hoy
   if(o){
     const ing = parseFecha(o['Fecha de Ingreso a Taller']);
@@ -1364,6 +1378,7 @@ function diagnosticoUnidad(u, desde){
   return { fecha: elegido['Fecha'], tipo: elegido['Tipo de Mantenimiento']||'', texto: partes.join(' · ') || 'Sin descripción en el registro', exacto };
 }
 const BAJA = 'Baja';
+const SIN_UBIC = 'Sin ubicación';
 function esBajaUbic(u){ const h = historialUbic(u); return h.length>0 && h[h.length-1]['Ubicacion']===BAJA; }
 function unidadesUbicacion(conBajas){
   const kmMap = kmActualPorUnidad(), mtto = mantenimientoPorUnidad();
@@ -1372,6 +1387,7 @@ function unidadesUbicacion(conBajas){
   Object.keys(mtto).forEach(u=>{ if(!set[u]) set[u] = (mtto[u][0]['Equipo']==='Caja') ? 'Caja' : 'Tractor'; });
   (DATA.ordenes||[]).forEach(o=>{ const u=String(o['Número de Unidad/Caja']||'').trim(); if(u && !set[u]) set[u] = o['Equipo']==='Caja'?'Caja':'Tractor'; });
   listaUbicaciones().forEach(r=>{ const u=String(r['Unidad']||'').trim(); if(u && !set[u]) set[u] = r['Equipo']==='Caja'?'Caja':'Tractor'; });
+  Object.keys(set).forEach(u=>{ const h = historialUbic(u); if(h.length){ const e = h[h.length-1]['Equipo']; if(e==='Caja' || e==='Tractor') set[u] = e; } }); // lo que tú corriges en Ubicación manda sobre lo inferido
   if(!conBajas) Object.keys(set).forEach(u=>{ if(esBajaUbic(u)) delete set[u]; }); // las dadas de baja no aparecen en listas, resumen ni PDF
   return set;
 }
@@ -1516,7 +1532,7 @@ function renderUbicacion(){
       <td>${fmtF(c.desde)}<br><span style="font-size:11px;color:var(--gris);">${txtDias(d)}</span></td>
       <td>${isNaN(c.ultimo)?'—':fmtF(new Date(c.ultimo))}${sinMov?' <span title="Más de 1 día sin actualizar" class="badge b-warn">⚠ sin actualizar</span>':''}</td>
       <td style="white-space:normal;max-width:260px;">${nota}</td>
-      <td><div style="display:flex;gap:3px;">${corte?'':`<button class="btn small" title="Mover" onclick="abrirMoverUbic('${q}')">📍</button>`}<button class="btn small secondary" title="Historial y corregir movimientos" onclick="abrirHistUbic('${q}')">📜</button>${corte?'':`<button class="btn small secondary" title="Corregir nombre" onclick="renombrarUnidadUbic('${q}')">✏️</button><button class="btn small secondary" title="Quitar de la lista (no existe)" onclick="darDeBajaUbic('${q}')">🗑️</button>`}</div></td></tr>`;
+      <td><div style="display:flex;gap:3px;">${corte?'':`<button class="btn small" title="Mover" onclick="abrirMoverUbic('${q}')">📍</button>`}<button class="btn small secondary" title="Historial y corregir movimientos" onclick="abrirHistUbic('${q}')">📜</button>${corte?'':`<button class="btn small secondary" title="Editar nombre o tipo (tractor / caja)" onclick="renombrarUnidadUbic('${q}')">✏️</button><button class="btn small secondary" title="Quitar de la lista (no existe)" onclick="darDeBajaUbic('${q}')">🗑️</button>`}</div></td></tr>`;
   }).join('') : '<tr><td colspan="9" class="empty">Sin resultados</td></tr>';
 }
 
@@ -1528,8 +1544,8 @@ function corteVista(){
   if(aISO(d)===hoyISO()) return undefined;
   return d.getTime() + 86399999; // fin de ese día
 }
-function opcionesLugar(sel){ return Object.keys(UBICACIONES).map(k=>`<option${k===sel?' selected':''}>${k}</option>`).join(''); }
-function opcionesDetalle(lugar, sel){ return ((UBICACIONES[lugar]||{}).detalles||[]).map(d=>`<option${d===sel?' selected':''}>${d}</option>`).join(''); }
+function opcionesLugar(sel, conBaja){ return Object.keys(UBICACIONES).map(k=>`<option${k===sel?' selected':''}>${k}</option>`).join('') + (conBaja?`<option value="${BAJA}">🚫 Dar de baja (no existe)</option>`:''); }
+function opcionesDetalle(lugar, sel){ if(lugar===BAJA) return '<option>No existe / dada de baja</option>'; return ((UBICACIONES[lugar]||{}).detalles||[]).map(d=>`<option${d===sel?' selected':''}>${d}</option>`).join(''); }
 let _capturaOrig = {};
 function abrirCapturaDia(){
   poblarSelectoresUbic();
@@ -1554,8 +1570,8 @@ function abrirCapturaDia(){
 function filaCaptura(u, equipo, ubic, detalle, ligada, taller, coment, nueva){
   return `<tr data-u="${escH(u)}" data-eq="${equipo}">
     <td><input type="checkbox" class="cChk" onchange="actualizarResumenCaptura()"></td>
-    <td><b>${escH(u)}</b></td><td>${equipo}</td>
-    <td><select class="cLugar" onchange="capturaCambioLugar(this)"><option value="">— elegir —</option>${opcionesLugar(ubic)}</select></td>
+    <td><b>${escH(u)}</b></td><td><select class="cEq" onchange="capturaToca(this)"><option${equipo==='Tractor'?' selected':''}>Tractor</option><option${equipo==='Caja'?' selected':''}>Caja</option></select></td>
+    <td><select class="cLugar" onchange="capturaCambioLugar(this)"><option value="">— elegir —</option>${opcionesLugar(ubic,true)}</select></td>
     <td><select class="cDetalle" onchange="capturaToca(this)">${ubic?opcionesDetalle(ubic,detalle):'<option value=""></option>'}</select></td>
     <td><input class="cLigada" value="${escH(ligada)}" style="width:90px;" oninput="capturaToca(this)"></td>
     <td><input class="cTaller" value="${escH(taller)}" style="width:120px;${/externo|^Otro$/i.test(ubic)?'':'opacity:.4;'}" placeholder="${ubic==='Otro'?'¿Cuál?':''}" oninput="capturaToca(this)"></td>
@@ -1601,7 +1617,7 @@ async function guardarCaptura(){
     const ubic = tr.querySelector('.cLugar').value;
     if(!ubic){ falta = falta || tr.dataset.u; return; }
     if(ubic==='Otro' && !tr.querySelector('.cTaller').value.trim()){ falta = falta || tr.dataset.u; return; }
-    items.push({ fecha, hora, unidad:tr.dataset.u, equipo:tr.dataset.eq, ubicacion:ubic, detalle:tr.querySelector('.cDetalle').value,
+    items.push({ fecha, hora, unidad:tr.dataset.u, equipo:tr.querySelector('.cEq').value, ubicacion:ubic, detalle:tr.querySelector('.cDetalle').value,
       ligada:tr.querySelector('.cLigada').value.trim(), tallerNombre: /externo/i.test(ubic) ? tr.querySelector('.cTaller').value.trim() : '', especificar: ubic==='Otro' ? tr.querySelector('.cTaller').value.trim() : '', comentarios:tr.querySelector('.cComent').value.trim() });
   });
   if(falta){ toast('La unidad '+falta+' está marcada pero le falta la ubicación (o especificar cuál en "Otro")'); return; }
@@ -1716,19 +1732,32 @@ async function darDeBajaUbic(u){
     toast(u+' quitada de la lista'); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
   } else if(r) toast(r.error||'No se pudo guardar');
 }
-async function renombrarUnidadUbic(u){
-  const nuevo = (prompt(`Nombre correcto para "${u}":`, u)||'').trim();
-  if(!nuevo || nuevo===u) return;
-  if(unidadesUbicacion(true)[nuevo] && !esBajaUbic(nuevo) && !confirm(`"${nuevo}" ya existe. ¿Pasar la ubicación de "${u}" a "${nuevo}" de todos modos?`)) return;
-  const eq = unidadesUbicacion(true)[u] || 'Tractor';
+function renombrarUnidadUbic(u){ abrirEditarUnidad(u); }
+function abrirEditarUnidad(u){
+  document.getElementById('eOrig').value = u;
+  document.getElementById('eNombre').value = u;
+  document.getElementById('eEquipo').value = unidadesUbicacion(true)[u] || 'Tractor';
+  document.getElementById('modalEditUnidad').classList.add('active');
+}
+async function guardarEditarUnidad(){
+  const u = document.getElementById('eOrig').value;
+  const nuevo = document.getElementById('eNombre').value.trim();
+  const equipo = document.getElementById('eEquipo').value;
+  if(!nuevo){ toast('Falta el nombre'); return; }
+  const equipoAntes = unidadesUbicacion(true)[u] || 'Tractor';
+  if(nuevo===u && equipo===equipoAntes){ cerrarModal('modalEditUnidad'); return; }
+  const existe = nuevo!==u && unidadesUbicacion(true)[nuevo] && !esBajaUbic(nuevo);
+  if(existe && !confirm(`"${nuevo}" ya existe. ¿Pasar la ubicación de "${u}" a "${nuevo}" de todos modos?`)) return;
   const cur = ubicacionEfectiva(u);
-  const items = [{ fecha:hoyISO(), hora:'', unidad:u, equipo:eq, ubicacion:BAJA, detalle:'Nombre corregido a '+nuevo }];
-  if(cur && cur.ubic!==BAJA) items.push({ fecha:hoyISO(), hora:'', unidad:nuevo, equipo:eq, ubicacion:cur.ubic, detalle:cur.detalle, ligada:cur.ligada,
-      tallerNombre: /externo/i.test(cur.ubic)?cur.taller:'', especificar: cur.ubic==='Otro'?cur.taller:'', comentarios:'Antes: '+u });
+  const base = cur && cur.ubic!==BAJA ? { ubicacion:cur.ubic, detalle:cur.detalle, ligada:cur.ligada, tallerNombre:/externo/i.test(cur.ubic)?cur.taller:'', especificar:cur.ubic==='Otro'?cur.taller:'' }
+                                      : { ubicacion:SIN_UBIC, detalle:'', ligada:'', tallerNombre:'', especificar:'' };
+  const items = [];
+  if(nuevo!==u) items.push({ fecha:hoyISO(), hora:'', unidad:u, equipo:equipoAntes, ubicacion:BAJA, detalle:'Nombre corregido a '+nuevo });
+  items.push(Object.assign({ fecha:hoyISO(), hora:'', unidad:nuevo, equipo, comentarios: nuevo!==u ? 'Antes: '+u : 'Equipo corregido a '+equipo }, base));
   const r = await postAccion('addUbicaciones', { items });
   if(r && r.ok){
-    items.forEach((it,i)=>{ const row=(r.rows||[])[i]||{}; _ubicPend.push({ID:row['ID']||('tmp'+Date.now()+i),'Fecha':it.fecha,'Hora':i===0?'23:58':'23:59','Unidad':it.unidad,'Equipo':it.equipo,'Ubicacion':it.ubicacion,'Detalle':it.detalle,'Ligada a':it.ligada||'','Taller (nombre)':it.tallerNombre||'','Especificar':it.especificar||'','Comentarios':it.comentarios||''}); });
-    toast('Corregida: '+u+' → '+nuevo+' (solo en Ubicación; Diesel y Mantenimiento conservan el nombre original)'); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
+    items.forEach((it,i)=>{ const row=(r.rows||[])[i]||{}; _ubicPend.push({ID:row['ID']||('tmp'+Date.now()+i),'Fecha':it.fecha,'Hora':'23:5'+(8+i>9?9:8+i),'Unidad':it.unidad,'Equipo':it.equipo,'Ubicacion':it.ubicacion,'Detalle':it.detalle||'','Ligada a':it.ligada||'','Taller (nombre)':it.tallerNombre||'','Especificar':it.especificar||'','Comentarios':it.comentarios||''}); });
+    cerrarModal('modalEditUnidad'); toast('Unidad actualizada (solo en Ubicación; Diesel y Mantenimiento conservan su nombre original)'); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
   } else if(r) toast(r.error||'No se pudo guardar');
 }
 async function eliminarMovUbic(id, u){
