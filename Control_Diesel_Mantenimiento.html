@@ -245,6 +245,7 @@
       <button class="btn" style="background:#25D366;" onclick="abrirResumenWA()">📲 Resumen WhatsApp</button>
       <button class="btn secondary" onclick="imprimirUbicacion()">🖨️ PDF</button>
       <label style="font-size:12px;color:var(--gris);display:flex;align-items:center;gap:4px;">Ver al día <input type="date" id="fUbicFecha" onchange="renderUbicacion()"></label>
+      <label style="font-size:12px;color:var(--gris);display:flex;align-items:center;gap:4px;"><input type="checkbox" id="fUbicBajas" onchange="renderUbicacion()"> Ver dadas de baja</label>
       <button class="btn small secondary" title="Volver a hoy" onclick="document.getElementById('fUbicFecha').value='';renderUbicacion()">Hoy</button>
       <input id="fUbicBusca" placeholder="Buscar unidad…" oninput="renderUbicacion()">
       <select id="fUbicLugar" onchange="renderUbicacion()"></select>
@@ -1362,13 +1363,16 @@ function diagnosticoUnidad(u, desde){
   if(com && !/^\s*$/.test(com) && com!==trab) partes.push(com);
   return { fecha: elegido['Fecha'], tipo: elegido['Tipo de Mantenimiento']||'', texto: partes.join(' · ') || 'Sin descripción en el registro', exacto };
 }
-function unidadesUbicacion(){
+const BAJA = 'Baja';
+function esBajaUbic(u){ const h = historialUbic(u); return h.length>0 && h[h.length-1]['Ubicacion']===BAJA; }
+function unidadesUbicacion(conBajas){
   const kmMap = kmActualPorUnidad(), mtto = mantenimientoPorUnidad();
   const set = {};
   Object.keys(kmMap).forEach(u=> set[u] = kmMap[u].equipo==='Caja' ? 'Caja' : 'Tractor');
   Object.keys(mtto).forEach(u=>{ if(!set[u]) set[u] = (mtto[u][0]['Equipo']==='Caja') ? 'Caja' : 'Tractor'; });
   (DATA.ordenes||[]).forEach(o=>{ const u=String(o['Número de Unidad/Caja']||'').trim(); if(u && !set[u]) set[u] = o['Equipo']==='Caja'?'Caja':'Tractor'; });
   listaUbicaciones().forEach(r=>{ const u=String(r['Unidad']||'').trim(); if(u && !set[u]) set[u] = r['Equipo']==='Caja'?'Caja':'Tractor'; });
+  if(!conBajas) Object.keys(set).forEach(u=>{ if(esBajaUbic(u)) delete set[u]; }); // las dadas de baja no aparecen en listas, resumen ni PDF
   return set;
 }
 function poblarSelectoresUbic(){
@@ -1445,7 +1449,9 @@ function abrirHistUbic(u){
     return `<tr><td>${fmtF(t.desde)}</td><td>${(UBICACIONES[t.ubic]||{}).icono||''} ${escH(t.ubic)}${t.taller?' ('+escH(t.taller)+')':''}</td><td>${escH(t.detalle)}</td><td>${tramos[i+1]?d+' d':'<b>'+txtDias(d)+' (actual)</b>'}</td><td>${escH(t.com)}</td></tr>`;
   }).reverse().join('');
   document.getElementById('histUbicBody').innerHTML = tramos.length
-    ? `<table><thead><tr><th>Desde</th><th>Ubicación</th><th>Detalle</th><th>Estancia</th><th>Comentarios</th></tr></thead><tbody>${filas}</tbody></table>`
+    ? `<table><thead><tr><th>Desde</th><th>Ubicación</th><th>Detalle</th><th>Estancia</th><th>Comentarios</th></tr></thead><tbody>${filas}</tbody></table>
+       <div style="margin-top:12px;font-weight:700;">Movimientos capturados (puedes borrar uno capturado por error)</div>
+       <table><thead><tr><th>Fecha</th><th>Hora</th><th>Ubicación</th><th>Detalle</th><th></th></tr></thead><tbody>${h.slice().reverse().map(r=>`<tr><td>${fmtF(r['Fecha'])}</td><td>${escH(r['Hora']||'')}</td><td>${escH(r['Ubicacion'])}${(r['Taller (nombre)']||r['Especificar'])?' ('+escH(r['Taller (nombre)']||r['Especificar'])+')':''}</td><td>${escH(r['Detalle']||'')}</td><td>${r['ID']&&!String(r['ID']).startsWith('tmp')?`<button class="btn small secondary" title="Borrar este movimiento" onclick="eliminarMovUbic('${escH(r['ID'])}','${String(u).replace(/'/g,"\\'")}')">🗑️</button>`:''}</td></tr>`).join('')}</tbody></table>`
     : '<div class="empty">Sin movimientos registrados.</div>';
   document.getElementById('modalHistUbic').classList.add('active');
 }
@@ -1456,7 +1462,8 @@ function renderUbicacion(){
   const busca = document.getElementById('fUbicBusca').value.toLowerCase();
   const fl = document.getElementById('fUbicLugar').value;
   const fe = document.getElementById('fUbicEquipo').value;
-  const unidades = unidadesUbicacion();
+  const verBajas = !!(document.getElementById('fUbicBajas')||{}).checked;
+  const unidades = unidadesUbicacion(verBajas);
   const corte = corteVista();
   const av = document.getElementById('ubicHistAviso');
   if(corte){ av.innerHTML = '🕒 Estás viendo cómo estaban las unidades y cajas el <b>' + new Date(corte).toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) + '</b> (solo lectura, según los movimientos capturados). Los días se cuentan a hoy.'; av.style.display='block'; } else av.style.display='none';
@@ -1509,7 +1516,7 @@ function renderUbicacion(){
       <td>${fmtF(c.desde)}<br><span style="font-size:11px;color:var(--gris);">${txtDias(d)}</span></td>
       <td>${isNaN(c.ultimo)?'—':fmtF(new Date(c.ultimo))}${sinMov?' <span title="Más de 1 día sin actualizar" class="badge b-warn">⚠ sin actualizar</span>':''}</td>
       <td style="white-space:normal;max-width:260px;">${nota}</td>
-      <td><div style="display:flex;gap:3px;">${corte?'':`<button class="btn small" title="Mover" onclick="abrirMoverUbic('${q}')">📍</button>`}<button class="btn small secondary" title="Historial" onclick="abrirHistUbic('${q}')">📜</button></div></td></tr>`;
+      <td><div style="display:flex;gap:3px;">${corte?'':`<button class="btn small" title="Mover" onclick="abrirMoverUbic('${q}')">📍</button>`}<button class="btn small secondary" title="Historial y corregir movimientos" onclick="abrirHistUbic('${q}')">📜</button>${corte?'':`<button class="btn small secondary" title="Corregir nombre" onclick="renombrarUnidadUbic('${q}')">✏️</button><button class="btn small secondary" title="Quitar de la lista (no existe)" onclick="darDeBajaUbic('${q}')">🗑️</button>`}</div></td></tr>`;
   }).join('') : '<tr><td colspan="9" class="empty">Sin resultados</td></tr>';
 }
 
@@ -1696,6 +1703,42 @@ function imprimirUbicacion(){
   const w = window.open('', '_blank');
   if(!w){ toast('Permite las ventanas emergentes para ver el PDF'); return; }
   w.document.write(html); w.document.close();
+}
+
+/* ============ UBICACIÓN: DAR DE BAJA / CORREGIR NOMBRE / BORRAR MOVIMIENTO ============ */
+async function darDeBajaUbic(u){
+  if(!confirm(`¿Quitar "${u}" de la lista de ubicación porque no existe?\n\nNo se borra su historial; solo deja de aparecer (puedes verla con "Ver dadas de baja" y reactivarla).`)) return;
+  const eq = unidadesUbicacion(true)[u] || 'Tractor';
+  const p = { fecha:hoyISO(), hora:'', unidad:u, equipo:eq, ubicacion:BAJA, detalle:'No existe / dada de baja' };
+  const r = await postAccion('addUbicacion', p);
+  if(r && r.ok){
+    _ubicPend.push({ID:(r.row&&r.row['ID'])||('tmp'+Date.now()),'Fecha':p.fecha,'Hora':'23:59','Unidad':u,'Equipo':eq,'Ubicacion':BAJA,'Detalle':p.detalle,'Ligada a':'','Taller (nombre)':'','Especificar':'','Comentarios':''});
+    toast(u+' quitada de la lista'); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
+  } else if(r) toast(r.error||'No se pudo guardar');
+}
+async function renombrarUnidadUbic(u){
+  const nuevo = (prompt(`Nombre correcto para "${u}":`, u)||'').trim();
+  if(!nuevo || nuevo===u) return;
+  if(unidadesUbicacion(true)[nuevo] && !esBajaUbic(nuevo) && !confirm(`"${nuevo}" ya existe. ¿Pasar la ubicación de "${u}" a "${nuevo}" de todos modos?`)) return;
+  const eq = unidadesUbicacion(true)[u] || 'Tractor';
+  const cur = ubicacionEfectiva(u);
+  const items = [{ fecha:hoyISO(), hora:'', unidad:u, equipo:eq, ubicacion:BAJA, detalle:'Nombre corregido a '+nuevo }];
+  if(cur && cur.ubic!==BAJA) items.push({ fecha:hoyISO(), hora:'', unidad:nuevo, equipo:eq, ubicacion:cur.ubic, detalle:cur.detalle, ligada:cur.ligada,
+      tallerNombre: /externo/i.test(cur.ubic)?cur.taller:'', especificar: cur.ubic==='Otro'?cur.taller:'', comentarios:'Antes: '+u });
+  const r = await postAccion('addUbicaciones', { items });
+  if(r && r.ok){
+    items.forEach((it,i)=>{ const row=(r.rows||[])[i]||{}; _ubicPend.push({ID:row['ID']||('tmp'+Date.now()+i),'Fecha':it.fecha,'Hora':i===0?'23:58':'23:59','Unidad':it.unidad,'Equipo':it.equipo,'Ubicacion':it.ubicacion,'Detalle':it.detalle,'Ligada a':it.ligada||'','Taller (nombre)':it.tallerNombre||'','Especificar':it.especificar||'','Comentarios':it.comentarios||''}); });
+    toast('Corregida: '+u+' → '+nuevo+' (solo en Ubicación; Diesel y Mantenimiento conservan el nombre original)'); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
+  } else if(r) toast(r.error||'No se pudo guardar');
+}
+async function eliminarMovUbic(id, u){
+  if(!confirm('¿Borrar este movimiento de ubicación? No se puede deshacer.')) return;
+  const r = await postAccion('deleteRow', {sheet:'Ubicacion'}, id);
+  if(r && r.ok){
+    _ubicPend = _ubicPend.filter(x=>x['ID']!==id);
+    DATA.ubicaciones = (DATA.ubicaciones||[]).filter(x=>x['ID']!==id);
+    toast('Movimiento borrado'); abrirHistUbic(u); renderUbicacion(); setTimeout(()=>cargarDatos(true), 8000);
+  } else toast((r&&r.error)||'No se pudo borrar');
 }
 
 /* ============ LÓGICA DE UNIDADES / ALERTAS ============ */
