@@ -1693,67 +1693,56 @@ function copiarResumenWA(numero){
   else fallback();
 }
 
-// ---- PDF imprimible en bloques (vista de hoy o de la fecha elegida)
+// ---- PDF imprimible: 4 tablas (Clientes, Patio, Taller interno, Taller externo)
 function imprimirUbicacion(){
   const corte = corteVista();
   const unidades = unidadesUbicacion();
   const filas = Object.keys(unidades).sort((a,b)=>a.localeCompare(b,'es',{numeric:true})).map(u=>({u, equipo:unidades[u], cur:ubicacionEfectiva(u, corte)}));
-  let etiqueta = (corte ? new Date(corte) : new Date()).toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); etiqueta = etiqueta.charAt(0).toUpperCase()+etiqueta.slice(1);
+  let etiqueta = (corte ? new Date(corte) : new Date()).toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  etiqueta = etiqueta.charAt(0).toUpperCase()+etiqueta.slice(1);
   const hora = corte ? '' : ' · ' + new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false});
-  const hoy0 = new Date(); hoy0.setHours(0,0,0,0);
-  // bloques en orden: clientes, patio, otros, taller, sin ubicación
-  const bloques = [
-    ...['Soriana','Alen','KFF','TML','HT Rent','Otro'].map(k=>({ titulo:k==='Otro'?'Otros clientes / lugares':k, icono:UBICACIONES[k].icono, color:'#284628', filtro:f=>f.cur&&f.cur.ubic===k })),
-    { titulo:'Patio Santa Catarina', icono:'🅿️', color:'#4a6741', filtro:f=>f.cur&&f.cur.ubic==='Patio Santa Catarina' },
-    { titulo:'En taller', icono:'🔧', color:'#b45309', taller:true, filtro:f=>f.cur&&esTallerUbic(f.cur.ubic) },
-    { titulo:'Sin ubicación registrada', icono:'❔', color:'#777', sin:true, filtro:f=>!f.cur }
-  ];
-  const nTract = a=>a.filter(f=>f.equipo!=='Caja').length, nCaja = a=>a.filter(f=>f.equipo==='Caja').length;
-  const resumen = bloques.map(b=>({b, g:filas.filter(b.filtro)})).filter(x=>x.g.length);
-  const chips = resumen.map(x=>`<div class="chip" style="border-color:${x.b.color};"><div class="n" style="color:${x.b.color};">${x.g.length}</div><div class="l">${x.b.icono} ${escH(x.b.titulo)}</div><div class="s">${nTract(x.g)} tractor${nTract(x.g)===1?'':'es'} · ${nCaja(x.g)} caja${nCaja(x.g)===1?'':'s'}</div></div>`).join('');
-  const dias = c=>{ const d = diasDesde(c.desde); return d===null?'—':(d===0?'hoy':d+(d===1?' día':' días')); };
-  const bloquesHTML = resumen.map(({b,g})=>{
-    g = g.slice().sort((a,c)=> b.sin ? 0 : ((a.cur.detalle||'').localeCompare(c.cur.detalle||'') || (a.equipo===c.equipo?0:(a.equipo==='Caja'?1:-1)) || (diasDesde(c.cur.desde)||0)-(diasDesde(a.cur.desde)||0)));
-    let cab, cuerpo;
-    if(b.sin){
-      cab = '<th>Unidad</th><th>Equipo</th>';
-      cuerpo = g.map(f=>`<tr><td><b>${escH(f.u)}</b></td><td>${f.equipo}</td></tr>`).join('');
-    } else if(b.taller){
-      cab = '<th>Unidad</th><th>Equipo</th><th>Taller</th><th>Ingreso</th><th>Días en taller</th><th>Entrega estimada</th><th style="width:38%">Diagnóstico</th>';
-      cuerpo = g.map(f=>{
-        const c=f.cur, d=diasDesde(c.desde), dg=diagnosticoUnidad(f.u,c.desde), est=c.orden?parseFecha(c.orden['Fecha Estimada de Entrega']):null;
-        return `<tr><td><b>${escH(f.u)}</b></td><td>${f.equipo}</td><td>${escH(c.ubic)}${c.taller?'<br><span class="mut">'+escH(c.taller)+'</span>':''}<br><span class="mut">${escH(c.detalle)}</span></td><td>${fmtF(c.desde)}</td><td class="dias ${d>=7?'rojo':''}">${dias(c)}</td><td>${est&&!isNaN(est)?fmtF(est):'—'}</td><td>${dg?`<span class="mut">Registro del ${fmtF(dg.fecha)}${dg.tipo?' · '+escH(dg.tipo):''}</span><br>${escH(dg.texto)}`:escH(c.coment)||'<span class="mut">Sin registro de mantenimiento</span>'}</td></tr>`;
-      }).join('');
-    } else {
-      cab = '<th>Unidad</th><th>Equipo</th><th>Detalle</th><th>Caja / tractor ligado</th><th>Desde</th><th>Días en el lugar</th><th>Último movimiento</th><th>Notas</th>';
-      cuerpo = g.map(f=>{
-        const c=f.cur, viejo = c.ubic!=='Patio Santa Catarina' && !isNaN(c.ultimo) && (hoy0.getTime()-new Date(c.ultimo).setHours(0,0,0,0))>=2*86400000;
-        return `<tr><td><b>${escH(f.u)}</b></td><td>${f.equipo}</td><td>${escH(c.ubic==='Otro'?(c.taller?c.taller+' — ':'')+c.detalle:c.detalle)}</td><td>${escH(c.ligada)||'—'}</td><td>${fmtF(c.desde)}</td><td class="dias">${dias(c)}</td><td>${isNaN(c.ultimo)?'—':fmtF(new Date(c.ultimo))}${viejo&&!corte?' <span class="aviso">⚠ sin actualizar</span>':''}</td><td>${escH(c.coment)}</td></tr>`;
-      }).join('');
-    }
-    return `<div class="bloque"><div class="bh" style="background:${b.color};">${b.icono} ${escH(b.titulo)} <span class="cnt">${g.length} · ${nTract(g)} tractor${nTract(g)===1?'':'es'}, ${nCaja(g)} caja${nCaja(g)===1?'':'s'}</span></div>
-      <table><thead><tr>${cab}</tr></thead><tbody>${cuerpo}</tbody></table></div>`;
-  }).join('');
+  const dias = c=>{ const d = diasDesde(c.desde); return d===null?'—':(d===0?'Hoy':d+(d===1?' día':' días')); };
+  const ordClientes = ['Soriana','Alen','KFF','TML','HT Rent','Otro'];
+  const clientes = filas.filter(f=>f.cur && ordClientes.includes(f.cur.ubic))
+    .sort((a,b)=> ordClientes.indexOf(a.cur.ubic)-ordClientes.indexOf(b.cur.ubic) || (a.cur.detalle||'').localeCompare(b.cur.detalle||'') || (a.equipo===b.equipo?0:(a.equipo==='Caja'?1:-1)) || a.u.localeCompare(b.u,'es',{numeric:true}));
+  const patio = filas.filter(f=>f.cur && f.cur.ubic==='Patio Santa Catarina').sort((a,b)=>(a.equipo===b.equipo?0:(a.equipo==='Caja'?1:-1)) || a.u.localeCompare(b.u,'es',{numeric:true}));
+  const tInt = filas.filter(f=>f.cur && f.cur.ubic==='Taller interno').sort((a,b)=>(diasDesde(b.cur.desde)||0)-(diasDesde(a.cur.desde)||0));
+  const tExt = filas.filter(f=>f.cur && f.cur.ubic==='Taller externo').sort((a,b)=>(diasDesde(b.cur.desde)||0)-(diasDesde(a.cur.desde)||0));
+  const sin = filas.filter(f=>!f.cur).map(f=>f.u);
+  const vacio = n=>`<tr><td colspan="${n}" class="vacio">Ninguna</td></tr>`;
+  const tipo = f=> f.equipo==='Caja' ? 'Caja' : 'Tractor';
+  const diag = f=>{ const dg = diagnosticoUnidad(f.u, f.cur.desde); return dg ? escH(dg.texto) : (escH(f.cur.coment)||'—'); };
+  const est = f=>{ const e = f.cur.orden ? parseFecha(f.cur.orden['Fecha Estimada de Entrega']) : null; return e && !isNaN(e) ? fmtF(e) : '—'; };
+
+  const tClientes = `<h2>1. Con cliente <span>(${clientes.length})</span></h2>
+    <table><thead><tr><th>Cliente</th><th>Detalle</th><th>Unidad</th><th>Tipo</th><th>Caja / tractor</th><th>Desde</th><th>Días</th></tr></thead><tbody>
+    ${clientes.length ? clientes.map(f=>{ const c=f.cur; return `<tr><td><b>${escH(c.ubic==='Otro'?(c.taller||'Otro'):c.ubic)}</b></td><td>${escH(c.detalle)}</td><td><b>${escH(f.u)}</b></td><td>${tipo(f)}</td><td>${escH(c.ligada)||'—'}</td><td>${fmtF(c.desde)}</td><td class="d">${dias(c)}</td></tr>`; }).join('') : vacio(7)}</tbody></table>`;
+  const tPatio = `<h2>2. En patio (Santa Catarina) <span>(${patio.length})</span></h2>
+    <table><thead><tr><th>Unidad</th><th>Tipo</th><th>Caja / tractor</th><th>Desde</th><th>Días en patio</th></tr></thead><tbody>
+    ${patio.length ? patio.map(f=>`<tr><td><b>${escH(f.u)}</b></td><td>${tipo(f)}</td><td>${escH(f.cur.ligada)||'—'}</td><td>${fmtF(f.cur.desde)}</td><td class="d">${dias(f.cur)}</td></tr>`).join('') : vacio(5)}</tbody></table>`;
+  const tTaller = (titulo, n, arr, externo)=>`<h2>${titulo} <span>(${arr.length})</span></h2>
+    <table><thead><tr><th>Unidad</th><th>Tipo</th>${externo?'<th>Taller</th>':''}<th>Ingreso</th><th>Días en taller</th><th>Entrega estimada</th><th style="width:36%">Diagnóstico</th></tr></thead><tbody>
+    ${arr.length ? arr.map(f=>{ const d=diasDesde(f.cur.desde); return `<tr><td><b>${escH(f.u)}</b></td><td>${tipo(f)}</td>${externo?`<td>${escH(f.cur.taller)||'—'}</td>`:''}<td>${fmtF(f.cur.desde)}</td><td class="d ${d>=7?'rojo':''}">${dias(f.cur)}</td><td>${est(f)}</td><td>${diag(f)}</td></tr>`; }).join('') : vacio(externo?7:6)}</tbody></table>`;
+
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Ubicación de unidades y cajas — ${etiqueta}</title>
   <style>
-    body{font-family:Arial,Helvetica,sans-serif;color:#1f2a1f;margin:22px;font-size:11px;}
-    .top{display:flex;align-items:center;gap:14px;border-bottom:3px solid #284628;padding-bottom:8px;margin-bottom:10px;}
-    .logo{height:46px;} h1{font-size:18px;color:#284628;margin:0;} .sub{color:#555;font-size:12px;}
-    .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;}
-    .chip{border:2px solid #284628;border-radius:8px;padding:6px 12px;min-width:110px;text-align:center;}
-    .chip .n{font-size:22px;font-weight:700;line-height:1;} .chip .l{font-weight:700;margin-top:2px;} .chip .s{color:#666;font-size:10px;}
-    .bloque{margin-bottom:14px;page-break-inside:avoid;}
-    .bh{color:#fff;font-weight:700;font-size:13px;padding:6px 10px;border-radius:6px 6px 0 0;display:flex;justify-content:space-between;}
-    .bh .cnt{font-weight:400;font-size:11px;opacity:.95;}
-    table{width:100%;border-collapse:collapse;} th{background:#eef2ec;color:#284628;text-align:left;padding:4px 6px;font-size:10px;border:1px solid #d5dcd2;}
-    td{padding:4px 6px;border:1px solid #e1e6df;vertical-align:top;} tr:nth-child(even) td{background:#fafbf9;}
-    .mut{color:#777;font-size:10px;} .dias{font-weight:700;white-space:nowrap;} .rojo{color:#b91c1c;} .aviso{color:#b45309;font-weight:700;font-size:10px;}
-    .no-print{margin-bottom:12px;} @media print{.no-print{display:none;} @page{size:landscape;margin:10mm;}}
+    body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:22px;font-size:13px;}
+    .top{display:flex;align-items:center;gap:14px;border-bottom:3px solid #284628;padding-bottom:8px;margin-bottom:6px;}
+    .logo{height:46px;} h1{font-size:20px;color:#284628;margin:0;} .sub{color:#444;font-size:13px;}
+    .resumen{font-size:13px;margin:8px 0 4px;font-weight:700;}
+    h2{font-size:16px;color:#fff;background:#284628;margin:18px 0 0;padding:6px 10px;border-radius:5px 5px 0 0;} h2 span{font-weight:400;font-size:13px;}
+    table{width:100%;border-collapse:collapse;} th{background:#e6ece3;color:#1d331d;text-align:left;padding:6px 8px;font-size:12px;border:1px solid #b9c4b5;}
+    td{padding:6px 8px;border:1px solid #c9d1c6;vertical-align:top;} tr{page-break-inside:avoid;} tbody tr:nth-child(even) td{background:#f6f8f5;}
+    .d{font-weight:700;white-space:nowrap;} .rojo{color:#b91c1c;} .vacio{text-align:center;color:#777;padding:10px;}
+    .pie{margin-top:14px;font-size:12px;color:#444;}
+    .no-print{margin-bottom:12px;} @media print{.no-print{display:none;} @page{size:landscape;margin:10mm;} h2{break-after:avoid;}}
   </style></head><body>
   <div class="no-print"><button onclick="window.print()" style="background:#284628;color:#fff;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;font-size:13px;">🖨️ Imprimir / Guardar como PDF</button></div>
-  <div class="top"><img class="logo" src="data:image/png;base64,${LOGO_B64}" style="background:#fff;"><div><h1>Ubicación de unidades y cajas</h1><div class="sub">${etiqueta}${hora}${corte?' (cierre del día)':''} · Logistics Ultra</div></div></div>
-  <div class="chips">${chips}<div class="chip"><div class="n">${filas.length}</div><div class="l">Total</div><div class="s">${nTract(filas)} tractores · ${nCaja(filas)} cajas</div></div></div>
-  ${bloquesHTML}</body></html>`;
+  <div class="top"><img class="logo" src="data:image/png;base64,${LOGO_B64}"><div><h1>Ubicación de unidades y cajas</h1><div class="sub">${etiqueta}${hora}${corte?' (cierre del día)':''} · Logistics Ultra</div></div></div>
+  <div class="resumen">Con cliente: ${clientes.length} · Patio: ${patio.length} · Taller interno: ${tInt.length} · Taller externo: ${tExt.length}${sin.length?' · Sin ubicación: '+sin.length:''}</div>
+  ${tClientes}${tPatio}${tTaller('3. Taller interno', 'int', tInt, false)}${tTaller('4. Taller externo', 'ext', tExt, true)}
+  ${sin.length?`<div class="pie"><b>Sin ubicación registrada:</b> ${sin.map(escH).join(', ')}</div>`:''}
+  </body></html>`;
   const w = window.open('', '_blank');
   if(!w){ toast('Permite las ventanas emergentes para ver el PDF'); return; }
   w.document.write(html); w.document.close();
