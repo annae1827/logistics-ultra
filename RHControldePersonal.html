@@ -3673,33 +3673,12 @@ ulVacEl('ulVacRole').onchange=renderUltraCalendar;
    OPS Fastrack + gafetes. Las operaciones nuevas usan acciones
    específicas del Apps Script, sin modificar el objeto DB de RH.
    ============================================================ */
-let ultraOpsClave='',ultraOpsPermisos=[],ultraOpsFotoIds=new Set(),ultraOpsListando=false,ultraOpsCargado=false,ultraOpsError='';
-async function ultraOpsRequest(action,fields={},clave=ultraOpsClave){
-  const foto=String(action).startsWith('ultraOps.photo');
-  if(foto&&!clave)throw new Error('Desbloquea las fotografías con la clave de acceso.');
-  const payload={action,...fields};
-  if(foto)payload.clave=clave;
-  const res=await fetch(APPS_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
+let ultraOpsPermisos=[],ultraOpsListando=false,ultraOpsCargado=false,ultraOpsError='';
+async function ultraOpsRequest(action,fields={}){
+  const res=await fetch(APPS_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...fields})});
   const out=await res.json();
   if(!out||!out.ok)throw new Error(out?.error||'No se pudo completar la operación.');
   return out;
-}
-async function ultraOpsUnlock(source){
-  const input=document.getElementById('ultraFotoClave');
-  const clave=input?.value.trim();if(!clave){toast('Ingresa la clave de acceso.','err');return;}
-  try{
-    const out=await ultraOpsRequest('ultraOps.photoList',{},clave);
-    if(!Array.isArray(out.fotos))throw new Error('Actualiza Apps Script para el acceso a fotografías.');
-    ultraOpsClave=clave;ultraOpsFotoIds=new Set(out.fotos);
-    input.value='';toast('Fotografías y gafetes desbloqueados.');
-    const id=document.getElementById('modalEmpBody').dataset.empId;if(id)renderUltraFotoFicha(id);
-  }catch(err){toast(err.message,'err');}
-}
-function ultraOpsLock(){
-  ultraOpsClave='';ultraOpsFotoIds.clear();
-  const box=document.getElementById('ultraFotoFicha');
-  if(box)renderUltraFotoFicha(document.getElementById('modalEmpBody').dataset.empId);
-  toast('Fotografías bloqueadas.');
 }
 async function ultraOpsRefresh(){
   if(ultraOpsListando)return;
@@ -3797,33 +3776,31 @@ function ultraFotoVacia(e){return '<div class="ultra-foto-placeholder">'+escapeH
 async function renderUltraFotoFicha(id){
   const e=DB.empleados.find(e=>e.id===id),box=document.getElementById('ultraFotoFicha');
   if(!e||!box)return;
-  box.innerHTML='<div class="ultra-foto-box" id="ultraFotoVisual">'+ultraFotoVacia(e)+'</div><div class="ultra-foto-info"><h3>Fotografía y gafete</h3>'+
-    (!ultraOpsClave?'<div class="help">Acceso protegido a fotos y gafetes.</div><div class="ultra-foto-actions"><input type="password" id="ultraFotoClave" autocomplete="off" placeholder="Clave de acceso"><button class="btn btn-outline btn-sm" type="button" onclick="ultraOpsUnlock(\'foto\')">Desbloquear</button></div><button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById(\'ultraFotoClave\').focus();toast(\'Ingresa la clave de acceso para generar el gafete.\')">Generar gafete</button>':
-    '<div class="ultra-foto-actions"><label class="btn btn-outline btn-sm ultra-upload-label">Cargar / cambiar foto<input id="ultraFotoInput" type="file" accept="image/jpeg,image/png,image/webp" style="display:none"></label><button type="button" class="btn btn-primary btn-sm" id="ultraGafeteBtn">Generar gafete</button><button type="button" class="btn btn-outline btn-sm" onclick="ultraOpsLock()">Bloquear fotos</button></div><div class="help" id="ultraFotoEstado">Formatos JPG, PNG o WebP. Usa una fotografía de frente.</div>')+'</div>';
-  if(!ultraOpsClave)return;
+  box.innerHTML='<div class="ultra-foto-box" id="ultraFotoVisual">'+ultraFotoVacia(e)+'</div><div class="ultra-foto-info"><h3>Fotografía y gafete</h3><div class="ultra-foto-actions"><label class="btn btn-outline btn-sm ultra-upload-label">Cargar / cambiar foto<input id="ultraFotoInput" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" disabled></label><button type="button" class="btn btn-primary btn-sm" id="ultraGafeteBtn">Generar gafete</button></div><div class="help" id="ultraFotoEstado">Consultando fotografía…</div></div>';
   const input=box.querySelector('#ultraFotoInput'),btn=box.querySelector('#ultraGafeteBtn'),status=box.querySelector('#ultraFotoEstado'),visual=box.querySelector('#ultraFotoVisual');
   let foto='';
+  const sigue=()=>box.isConnected&&box.contains(visual)&&document.getElementById('modalEmpBody').dataset.empId===id;
   function display(src){
     if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src||'')){foto='';return;}
     foto=src;const img=new Image();img.alt='Fotografía del colaborador';img.src=src;visual.replaceChildren(img);status.textContent='Fotografía guardada en Drive.';
   }
+  if(!esActivo(e)){btn.disabled=true;btn.title='Los gafetes se emiten solo para personal activo.';}
   btn.onclick=()=>{if(!foto){toast('Carga o espera a que se consulte la fotografía del colaborador.','err');return;}ultraGafete(e,foto);};
   input.onchange=async()=>{
     const file=input.files?.[0];if(!file)return;
-    input.disabled=true;status.textContent='Guardando fotografía...';
+    input.disabled=true;btn.disabled=true;status.textContent='Guardando fotografía…';
     try{
       const image=await ultraComprimirFoto(file);
       await ultraOpsRequest('ultraOps.photoSet',{empleadoId:id,foto:image});
-      ultraOpsFotoIds.add(id);display(image);toast('Fotografía guardada.');
-    }catch(err){status.textContent=err.message;toast(err.message,'err');}
-    finally{input.disabled=false;input.value='';}
+      if(sigue())display(image);toast('Fotografía guardada.');
+    }catch(err){if(sigue())status.textContent=err.message;toast(err.message,'err');}
+    finally{if(sigue()){input.disabled=false;btn.disabled=!esActivo(e);input.value='';}}
   };
-  if(ultraOpsFotoIds.has(id)){
-    status.textContent='Consultando fotografía…';
-    try{const out=await ultraOpsRequest('ultraOps.photoGet',{empleadoId:id});
-      if(box.isConnected&&document.getElementById('modalEmpBody').dataset.empId===id){display(out.foto);if(!out.foto)status.textContent='Sin fotografía registrada.';}
-    }catch(err){if(box.isConnected)status.textContent=err.message;}
-  }else status.textContent='Carga una fotografía de frente para generar el gafete.';
+  try{
+    const out=await ultraOpsRequest('ultraOps.photoGet',{empleadoId:id});
+    if(sigue()){display(out.foto);if(!out.foto)status.textContent='Carga una fotografía de frente para generar el gafete.';}
+  }catch(err){if(sigue())status.textContent='No se pudo consultar la fotografía: '+err.message;}
+  finally{if(sigue())input.disabled=false;}
 }
 function ultraComprimirFoto(file){
   return new Promise((resolve,reject)=>{
@@ -3877,7 +3854,6 @@ function ultraGafetePermisos(id,permisos=ultraOpsPermisos,hoy=ulVacTodayISO()){
 async function ultraGafete(e,foto){
   if(!foto||!/^data:image\/jpeg;base64,/.test(foto)){toast('Carga una fotografía antes de generar el gafete.','err');return;}
   if(!esActivo(e)){toast('Solo se generan gafetes de colaboradores activos, de cualquier puesto.','err');return;}
-  if(!ultraOpsClave){toast('Desbloquea el acceso a fotografías y gafetes.','err');return;}
   const win=window.open('','_blank','width=520,height=850');if(!win){toast('Permite las ventanas emergentes.','err');return;}
   win.document.write('<html lang="es"><head><meta charset="UTF-8"><title>Gafete — '+escapeHtmlUltra(nombreCompleto(e))+'</title><style>body{background:#edf2ee;font:14px Arial;margin:0;padding:15px;text-align:center}canvas[hidden]{display:none}canvas{display:block;width:min(100%,320px);height:auto;margin:0 auto;box-shadow:0 4px 22px #173c2726}button,select{padding:9px 13px;border:0;border-radius:7px;font:600 13px Arial;background:#174b35;color:#fff;margin:12px 4px;cursor:pointer}#estado{color:#315544;font-size:13px}button:disabled{opacity:.5} @media print{@page{margin:10mm}body{padding:0;background:#fff}button,#estado,#seleccion{display:none}canvas{width:54mm;height:85.6mm;box-shadow:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><p id="estado">Consultando permisos vigentes…</p><div id="seleccion" hidden><label>Permiso a imprimir <select id="permiso"></select></label></div><canvas id="gafete" width="638" height="1012" hidden></canvas><button id="png" disabled>Descargar PNG</button><button id="pdf" disabled>Imprimir / PDF</button></body></html>');win.document.close();
   const canvas=win.document.getElementById('gafete'),png=win.document.getElementById('png'),pdf=win.document.getElementById('pdf'),estado=win.document.getElementById('estado'),sel=win.document.getElementById('permiso');
