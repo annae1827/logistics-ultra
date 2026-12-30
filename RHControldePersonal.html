@@ -2374,12 +2374,7 @@ function calcPrimaAniv(e, anivISO){
   const tomados = diasTomadosEnAnio(e.id, svc.inicioISO);
   const salario = salarioEfectivo(e);
   const valorDias = diasLey * salario;
-  // Retención fija de 7.5% solicitada por Capital Humano, aplicada a la prima bruta.
-  // Los importes se calculan en centavos para que el recibo cuadre exactamente.
-  const primaCentavos = Math.round(valorDias * 25);
-  const isrCentavos = Math.round(primaCentavos * 75 / 1000);
-  return { per, svc, diasLey, tomados, disponibles: Math.max(0, diasLey - tomados), salario, valorDias,
-    prima: primaCentavos / 100, isr: isrCentavos / 100, primaNeta: (primaCentavos - isrCentavos) / 100 };
+  return { per, svc, diasLey, tomados, disponibles: Math.max(0, diasLey - tomados), salario, valorDias, prima: 0.25 * valorDias };
 }
 
 function generarPrimaVacacionalPDF(empId){ // punto de entrada del botón "Prima vacacional"
@@ -2388,7 +2383,7 @@ function generarPrimaVacacionalPDF(empId){ // punto de entrada del botón "Prima
   const per = periodoVigente(e);
   document.getElementById('modalEmpTitulo').textContent = 'Prima vacacional y solicitud de vacaciones — ' + nombreCompleto(e);
   document.getElementById('modalEmpBody').innerHTML = `
-    <div class="small-note">Genera en una sola hoja la prima vacacional (25%), la retención de ISR (7.5%) y el neto a pagar. Si el colaborador va a tomar vacaciones, también incluye la solicitud de días.</div>
+    <div class="small-note">Genera en una sola hoja el pago de la prima vacacional (25%) y, si el colaborador va a tomar vacaciones, la solicitud de días.</div>
     <div class="field" style="margin-top:14px;">
       <label class="req">Aniversario laboral</label>
       <input type="date" id="pv_aniv" value="${aniversarioDefault(per.fechaIngreso)}" onchange="actualizarResumenPrima('${e.id}')">
@@ -2431,8 +2426,7 @@ function actualizarResumenPrima(empId){
   const c = calcPrimaAniv(e, aniv);
   document.getElementById('pv_resumen').innerHTML =
     `${c.svc.anioCumplido} año(s) cumplido(s) · <b>${c.diasLey} días por ley</b> · ${c.tomados} tomados · <b>${c.disponibles} disponibles</b><br>
-     Sueldo diario ${fmtDinero(c.salario)} · Prima vacacional bruta (25%): <b>${fmtDinero(c.prima)}</b><br>
-     Retención ISR (7.5%): −${fmtDinero(c.isr)} · <b style="color:#174b35">Neto a pagar: ${fmtDinero(c.primaNeta)}</b>`;
+     Sueldo diario ${fmtDinero(c.salario)} · <b>Prima vacacional (25%): ${fmtDinero(c.prima)}</b>`;
 }
 function actualizarDiasPrima(){
   const n = diasInclusivos(document.getElementById('pv_ini').value, document.getElementById('pv_fin').value);
@@ -2506,9 +2500,7 @@ function generarHojaPrimaVacaciones(empId){
       <tr><td>Días de vacaciones que corresponden</td><td class="num">${c.diasLey} días</td></tr>
       <tr><td>Sueldo diario</td><td class="num">${fmtDinero(c.salario)}</td></tr>
       <tr><td>Valor de los días de vacaciones</td><td class="num">${fmtDinero(c.valorDias)}</td></tr>
-      <tr><td>Prima vacacional bruta (25%)</td><td class="num">${fmtDinero(c.prima)}</td></tr>
-      <tr><td>Retención ISR (7.5%)</td><td class="num">−${fmtDinero(c.isr)}</td></tr>
-      <tr style="background:#e7f2e9;color:#174b35"><td><b>Prima vacacional neta a pagar</b></td><td class="num"><b>${fmtDinero(c.primaNeta)}</b></td></tr>
+      <tr><td><b>Prima vacacional a pagar (25%)</b></td><td class="num"><b>${fmtDinero(c.prima)}</b></td></tr>
     </table>
     ${toma ? `
     <table>
@@ -2520,9 +2512,9 @@ function generarHojaPrimaVacaciones(empId){
       ${nota ? `<tr><td class="lbl">Nota</td><td colspan="3">${escapeHtmlUltra(nota)}</td></tr>` : ''}
     </table>` : ''}
     <p class="legal">${toma
-      ? `El colaborador solicita disfrutar ${dias} día(s) de vacaciones en el periodo indicado, correspondientes a su año de servicio, y recibe en este acto el pago neto de su prima vacacional, cuyo importe bruto equivale al 25% del salario de los días de vacaciones que le corresponden (Art. 80 LFT).`
-      : `El colaborador recibe el pago neto de su prima vacacional, cuyo importe bruto equivale al 25% del salario de los días de vacaciones que le corresponden por su aniversario laboral (Art. 80 LFT).`}
-    Recibí de Logistics Ultra la cantidad neta de <b>${fmtDinero(c.primaNeta)}</b> por concepto de prima vacacional, después de la retención de ISR de ${fmtDinero(c.isr)}.</p>
+      ? `El colaborador solicita disfrutar ${dias} día(s) de vacaciones en el periodo indicado, correspondientes a su año de servicio, y recibe en este acto el pago de su prima vacacional equivalente al 25% del salario de los días de vacaciones que le corresponden (Art. 80 LFT).`
+      : `El colaborador recibe el pago de su prima vacacional equivalente al 25% del salario de los días de vacaciones que le corresponden por su aniversario laboral (Art. 80 LFT).`}
+    Recibí de Logistics Ultra la cantidad de <b>${fmtDinero(c.prima)}</b> por concepto de prima vacacional.</p>
     <div class="sign">
       <div>Nombre y firma del colaborador</div>
       ${toma ? '<div>Autorización del jefe inmediato</div>' : ''}
@@ -4086,3 +4078,6 @@ init();
 </script>
 </body>
 </html>
+
+
+
